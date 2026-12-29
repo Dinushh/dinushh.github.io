@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<!-- Lader: enthält keine Inhalte. Der Schlüssel steht nur hinter dem # im Link und geht nie an den Server -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#fbe9ec">
+<link rel="icon" href="data:,">
+<title>توكل</title>
+<style>
+  body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-content:center;justify-items:center;background:#fbe9ec;color:#8d3b52;font:18px/1.5 Georgia,serif;text-align:center}
+  h1{margin:0;font-size:64px;font-weight:400;line-height:1.6}
+  p{margin:0;padding:0 24px}
+</style>
+</head>
+<body>
+<h1 lang="ar" dir="rtl">توكل</h1>
+<p id="info" role="status"></p>
+<script>
+(async () => { // alles in einer Funktion: nichts bleibt global, wenn die Seite ersetzt wird
+  const info = t => document.getElementById('info').textContent = t;
+  try {
+    // Schlüssel aus dem Link, sonst vom letzten Besuch ("schluessel" nutzt auch der Notizzettel)
+    let h = location.hash.slice(1);
+    try { if(h.length > 40) localStorage.setItem('schluessel', h); else h = localStorage.getItem('schluessel') || ''; } catch {}
+    if(h.length <= 40) return info('Bitte über den QR-Code öffnen.');
+    if(!('serviceWorker' in navigator) || !window.crypto?.subtle) return info('Bitte den Link direkt in Safari oder Chrome öffnen (nicht privat).');
+    info('Einen Moment …');
+    // AES-Schlüssel ableiten
+    const raw = Uint8Array.from(atob(h.split('.')[0].replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
+    const hk = await crypto.subtle.importKey('raw', raw, 'HKDF', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({name:'HKDF', hash:'SHA-256', salt:new Uint8Array(32), info:new TextEncoder().encode('seite')}, hk, {name:'AES-GCM', length:256}, false, ['decrypt']);
+    // Seite holen und entschlüsseln (erste 12 Byte = IV)
+    const bytes = await (await fetch('seite.bin', {cache:'no-cache'})).arrayBuffer();
+    const html = new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM', iv:bytes.slice(0,12)}, key, bytes.slice(12)));
+    // Schlüssel (nicht auslesbar) für den Service Worker ablegen
+    await new Promise((ok, no) => {
+      const o = indexedDB.open('garten', 1); o.onupgradeneeded = () => o.result.createObjectStore('k'); o.onerror = no;
+      o.onsuccess = () => { const t = o.result.transaction('k', 'readwrite'); t.objectStore('k').put(key, 'seite'); t.oncomplete = () => { o.result.close(); ok(); }; t.onerror = no; };
+    });
+    // Service Worker starten und warten, bis er diese Seite steuert
+    await navigator.serviceWorker.register('sw.js');
+    if(!navigator.serviceWorker.controller) await new Promise((ok, no) => { navigator.serviceWorker.addEventListener('controllerchange', ok, {once:true}); setTimeout(no, 10000); });
+    document.open(); document.write(html); document.close();
+  } catch { info('Das hat nicht geklappt. Bitte den QR-Code noch einmal scannen oder neu laden.'); }
+})();
+</script>
+</body>
+</html>
