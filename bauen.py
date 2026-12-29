@@ -16,14 +16,23 @@ def paket(html):                                                          # wind
 def setze(html, a, e, P): return html[:a] + json.dumps(P, ensure_ascii=False, separators=(',', ':')) + html[e:]
 
 modus, von, nach = sys.argv[1:4]
-shutil.rmtree(os.path.join(nach, 'm'), ignore_errors=True); os.makedirs(os.path.join(nach, 'm'))
+os.makedirs(os.path.join(nach, 'm'), exist_ok=True)
 if modus == 'zu':
     html = open(os.path.join(von, 'index.html'), encoding='utf-8').read()
     a, e, P = paket(html)
+    alt, behalten = {}, set()                                              # bisheriger Stand
+    if os.path.exists(os.path.join(nach, 'seite.bin')):
+        alt = paket(auf(open(os.path.join(nach, 'seite.bin'), 'rb').read()).decode())[2]
     for key, pfad in P.items():
-        name = secrets.token_hex(8)                                        # nichtssagender Dateiname
-        open(os.path.join(nach, 'm', name), 'wb').write(zu(open(os.path.join(von, pfad), 'rb').read()))
+        daten = open(os.path.join(von, pfad), 'rb').read()
+        name = alt[key][2:].split('.')[0] if key in alt else None
+        if not name or auf(open(os.path.join(nach, 'm', name), 'rb').read()) != daten:
+            name = secrets.token_hex(8)                                    # nichtssagender Dateiname
+            open(os.path.join(nach, 'm', name), 'wb').write(zu(daten))
+        behalten.add(name)
         P[key] = f"p/{name}.{pfad.rsplit('.', 1)[1]}"
+    for f in set(os.listdir(os.path.join(nach, 'm'))) - behalten:          # Verwaistes löschen
+        os.remove(os.path.join(nach, 'm', f))
     open(os.path.join(nach, 'seite.bin'), 'wb').write(zu(setze(html, a, e, P).encode()))
 else:
     html = auf(open(os.path.join(von, 'seite.bin'), 'rb').read()).decode()
