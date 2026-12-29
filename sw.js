@@ -6,15 +6,20 @@ const MAX = 40 * 1024 * 1024; // höchstens so viel im Speicher halten
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
-// Schlüsseltext, den der Lader abgelegt hat
-const geheim = () => new Promise((ok, no) => {
+// Wert aus der Datenbank: "geheim" = Schlüsseltext, "seite" = fertiger Schlüssel eines älteren Laders
+const lies = name => new Promise((ok, no) => {
   const o = indexedDB.open('garten', 1); o.onupgradeneeded = () => o.result.createObjectStore('k'); o.onerror = () => no(o.error);
-  o.onsuccess = () => { const r = o.result.transaction('k').objectStore('k').get('geheim'); r.onsuccess = () => { o.result.close(); r.result ? ok(r.result) : no(new Error('kein Schlüssel')); }; r.onerror = () => no(r.error); };
+  o.onsuccess = () => { const r = o.result.transaction('k').objectStore('k').get(name); r.onsuccess = () => { o.result.close(); ok(r.result); }; r.onerror = () => no(r.error); };
 });
 let merkSchluessel; // AES-Schlüssel nur im Speicher
 async function schluessel(){
   if(!merkSchluessel){
-    const raw = Uint8Array.from(atob((await geheim()).replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
+    const text = await lies('geheim');
+    if(!text){ // alter Lader noch im Browser-Cache
+      const alt = await lies('seite'); if(!alt) throw new Error('kein Schlüssel');
+      return alt;
+    }
+    const raw = Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
     const hk = await crypto.subtle.importKey('raw', raw, 'HKDF', false, ['deriveKey']);
     merkSchluessel = await crypto.subtle.deriveKey({name:'HKDF', hash:'SHA-256', salt:new Uint8Array(32), info:new TextEncoder().encode('seite')}, hk, {name:'AES-GCM', length:256}, false, ['decrypt']);
   }
