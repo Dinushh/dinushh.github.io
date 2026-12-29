@@ -28,23 +28,25 @@
     if(h.length <= 40) return info('Bitte über den QR-Code öffnen.');
     if(!('serviceWorker' in navigator) || !window.crypto?.subtle) return info('Bitte den Link direkt in Safari oder Chrome öffnen (nicht privat).');
     info('Einen Moment …');
-    // AES-Schlüssel ableiten
-    const raw = Uint8Array.from(atob(h.split('.')[0].replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
-    const hk = await crypto.subtle.importKey('raw', raw, 'HKDF', false, ['deriveKey']);
-    const key = await crypto.subtle.deriveKey({name:'HKDF', hash:'SHA-256', salt:new Uint8Array(32), info:new TextEncoder().encode('seite')}, hk, {name:'AES-GCM', length:256}, false, ['decrypt']);
-    // Seite holen und entschlüsseln (erste 12 Byte = IV)
-    const bytes = await (await fetch('seite.bin', {cache:'no-cache'})).arrayBuffer();
-    const html = new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM', iv:bytes.slice(0,12)}, key, bytes.slice(12)));
-    // Schlüssel (nicht auslesbar) für den Service Worker ablegen
+    // Schlüsseltext für den Service Worker ablegen (liegt ohnehin schon im localStorage)
     await new Promise((ok, no) => {
-      const o = indexedDB.open('garten', 1); o.onupgradeneeded = () => o.result.createObjectStore('k'); o.onerror = no;
-      o.onsuccess = () => { const t = o.result.transaction('k', 'readwrite'); t.objectStore('k').put(key, 'seite'); t.oncomplete = () => { o.result.close(); ok(); }; t.onerror = no; };
+      const o = indexedDB.open('garten', 1); o.onupgradeneeded = () => o.result.createObjectStore('k'); o.onerror = () => no(o.error);
+      o.onsuccess = () => { const t = o.result.transaction('k', 'readwrite'); t.objectStore('k').put(h.split('.')[0], 'geheim'); t.oncomplete = () => { o.result.close(); ok(); }; t.onerror = () => no(t.error); };
     });
-    // Service Worker starten und warten, bis er diese Seite steuert
-    await navigator.serviceWorker.register('sw.js');
-    if(!navigator.serviceWorker.controller) await new Promise((ok, no) => { navigator.serviceWorker.addEventListener('controllerchange', ok, {once:true}); setTimeout(no, 10000); });
-    document.open(); document.write(html); document.close();
-  } catch { info('Das hat nicht geklappt. Bitte den QR-Code noch einmal scannen oder neu laden.'); }
+    // Service Worker starten, neueste Version abwarten
+    const reg = await navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'});
+    await reg.update().catch(() => {});
+    const neu = reg.installing || reg.waiting;
+    if(neu) await new Promise(ok => { neu.addEventListener('statechange', () => neu.state === 'activated' && ok()); setTimeout(ok, 8000); });
+    await navigator.serviceWorker.ready;
+    if(!navigator.serviceWorker.controller) await new Promise((ok, no) => { navigator.serviceWorker.addEventListener('controllerchange', ok, {once:true}); setTimeout(() => no(new Error('Service Worker steuert nicht')), 10000); });
+    // Probe: lässt sich ein echtes Bild laden? Sonst den Grund anzeigen
+    const probe = await fetch('p/probe'), text = await probe.text();
+    if(!probe.ok) throw new Error(text);
+    await new Promise((ok, no) => { const i = new Image(); i.onload = ok; i.onerror = () => no(new Error('Bild lädt nicht')); i.src = text; });
+    // Die Seite kommt jetzt als normaler Seitenaufruf vom Service Worker
+    location.replace('app#' + h);
+  } catch(e) { info('Das hat nicht geklappt. Bitte neu laden. (' + (e && (e.message || e.name)) + ')'); } // Grund in Klammern zur Fehlersuche
 })();
 </script>
 </body>

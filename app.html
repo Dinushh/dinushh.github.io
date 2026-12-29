@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<!-- Nur falls der Service Worker (noch) nicht läuft: zurück zum Lader -->
+<meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>توكل</title>
+<body style="background:#fbe9ec">
+<script>
+  const n = +sessionStorage.getItem('zurueck') || 0;            // Endlosschleife verhindern
+  sessionStorage.setItem('zurueck', n + 1);
+  if(n < 3) location.replace('./' + location.hash);
+  else document.body.textContent = 'Bitte den QR-Code noch einmal scannen.';
+</script>
